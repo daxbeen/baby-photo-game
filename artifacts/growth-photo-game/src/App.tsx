@@ -271,7 +271,6 @@ export default function App() {
                   >
                     {/* 신생아기 사진 */}
                     <div className="flex flex-col gap-2">
-                      <p className="text-center text-lg font-bold">신생아기 사진</p>
                       <div className="aspect-[4/3] overflow-hidden rounded-2xl bg-amber-100">
                         <img
                           src={child.babyPhoto}
@@ -291,9 +290,6 @@ export default function App() {
                           : "border-stone-200 bg-stone-50"
                       }`}
                     >
-                      <p className="pointer-events-none text-center text-lg font-bold">
-                        현재 사진을 놓는 곳
-                      </p>
                       {matchedChild ? (
                         <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-white">
                           <img
