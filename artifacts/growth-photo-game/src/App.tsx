@@ -119,29 +119,23 @@ export default function App() {
 
         {/* 헤더 */}
         <header className="rounded-3xl bg-white p-5 shadow-sm md:p-6">
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div>
-              <p className="mb-1 text-lg font-semibold text-amber-700">
-                우리 반 성장 사진 연결 놀이
-              </p>
-              <h1 className="text-3xl font-bold tracking-tight md:text-4xl">
-                아기 때의 나와 지금의 나를 찾아요
-              </h1>
-              <p className="mt-2 text-base text-stone-600 md:text-lg">
-                신생아기 사진을 보고 현재 사진을 빈 프레임에 끌어다 놓아요.
-              </p>
-            </div>
+          <div className="flex items-center justify-between gap-4">
+            <h1 className="text-3xl font-bold tracking-tight md:text-4xl">
+              무럭무럭 자랐어요
+            </h1>
             <div className="flex gap-3">
               <button
                 onClick={openModal}
-                className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-amber-400 px-5 text-lg font-bold text-amber-950 shadow-md active:scale-95"
+                style={{ backgroundColor: "#ffd6d6" }}
+                className="flex min-h-14 items-center justify-center gap-2 rounded-2xl px-5 text-lg font-bold text-stone-800 shadow-md active:scale-95"
               >
                 <ImagePlus size={22} />
                 사진 추가
               </button>
               <button
                 onClick={resetGame}
-                className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-stone-900 px-5 text-lg font-bold text-white shadow-md active:scale-95"
+                style={{ backgroundColor: "#ffadad" }}
+                className="flex min-h-14 items-center justify-center gap-2 rounded-2xl px-5 text-lg font-bold text-stone-800 shadow-md active:scale-95"
               >
                 <RefreshCcw size={22} />
                 처음부터
