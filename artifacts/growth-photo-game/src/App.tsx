@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef, useState, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Baby, RefreshCcw, ImagePlus, X } from "lucide-react";
 
@@ -7,6 +7,15 @@ interface Child {
   name: string;
   babyPhoto: string;
   currentPhoto: string;
+}
+
+interface DragState {
+  childId: string;
+  startX: number;
+  startY: number;
+  currentX: number;
+  currentY: number;
+  active: boolean;
 }
 
 function shuffleArray<T>(array: T[]): T[] {
@@ -29,8 +38,10 @@ export default function App() {
   const [pageIndex, setPageIndex] = useState(0);
   const [matches, setMatches] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<Record<string, "correct" | "wrong" | null>>({});
-  const [draggingId, setDraggingId] = useState<string | null>(null);
 
+  const [dragState, setDragState] = useState<DragState | null>(null);
+
+  const ghostRef = useRef<HTMLDivElement>(null);
   const babyInputRef = useRef<HTMLInputElement>(null);
   const currentInputRef = useRef<HTMLInputElement>(null);
 
@@ -44,13 +55,20 @@ export default function App() {
 
   const currentPageChildren = pages[pageIndex] || [];
 
+  const shuffledPhotos = useMemo(() => {
+    return shuffleArray(currentPageChildren);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageIndex, children.length]);
+
   const draggableCurrentPhotos = useMemo(() => {
-    return shuffleArray(
-      currentPageChildren.filter(
-        (child) => !Object.values(matches).includes(child.id)
-      )
+    return shuffledPhotos.filter(
+      (child) => !Object.values(matches).includes(child.id)
     );
-  }, [currentPageChildren, matches]);
+  }, [shuffledPhotos, matches]);
+
+  const draggingChild = dragState?.active
+    ? children.find((c) => c.id === dragState.childId)
+    : null;
 
   const resetModal = () => {
     setName("");
@@ -60,26 +78,17 @@ export default function App() {
     if (currentInputRef.current) currentInputRef.current.value = "";
   };
 
-  const openModal = () => {
-    resetModal();
-    setShowModal(true);
-  };
-
-  const closeModal = () => {
-    resetModal();
-    setShowModal(false);
-  };
+  const openModal = () => { resetModal(); setShowModal(true); };
+  const closeModal = () => { resetModal(); setShowModal(false); };
 
   const addChild = () => {
     if (!name.trim() || !babyFile || !currentFile) return;
-
     const newChild: Child = {
       id: `child-${Date.now()}`,
       name: name.trim(),
       babyPhoto: fileToObjectUrl(babyFile),
       currentPhoto: fileToObjectUrl(currentFile),
     };
-
     setChildren((prev) => [...prev, newChild]);
     closeModal();
   };
@@ -87,24 +96,21 @@ export default function App() {
   const resetGame = () => {
     setMatches({});
     setFeedback({});
-    setDraggingId(null);
+    setDragState(null);
     setPageIndex(0);
   };
 
-  const handleDrop = (targetChildId: string, draggedChildId: string | null) => {
-    if (!draggedChildId) return;
-
+  const handleDrop = useCallback((targetChildId: string, draggedChildId: string) => {
     if (targetChildId === draggedChildId) {
       setMatches((prev) => ({ ...prev, [targetChildId]: draggedChildId }));
       setFeedback((prev) => ({ ...prev, [targetChildId]: "correct" }));
     } else {
       setFeedback((prev) => ({ ...prev, [targetChildId]: "wrong" }));
     }
-
     setTimeout(() => {
       setFeedback((prev) => ({ ...prev, [targetChildId]: null }));
     }, 850);
-  };
+  }, []);
 
   const getMatchedChild = (targetChildId: string) => {
     const matchedId = matches[targetChildId];
@@ -113,8 +119,88 @@ export default function App() {
 
   const allCurrentPageMatched = currentPageChildren.every((child) => matches[child.id]);
 
+  // Pointer-based drag handlers
+  const onPointerDown = useCallback((e: React.PointerEvent, childId: string) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragState({
+      childId,
+      startX: e.clientX,
+      startY: e.clientY,
+      currentX: e.clientX,
+      currentY: e.clientY,
+      active: true,
+    });
+  }, []);
+
+  const onPointerMove = useCallback((e: React.PointerEvent) => {
+    if (!dragState?.active) return;
+    setDragState((prev) =>
+      prev ? { ...prev, currentX: e.clientX, currentY: e.clientY } : prev
+    );
+  }, [dragState]);
+
+  const onPointerUp = useCallback((e: React.PointerEvent) => {
+    if (!dragState?.active) return;
+
+    // Find drop zone under pointer
+    const elements = document.elementsFromPoint(e.clientX, e.clientY);
+    const dropZone = elements.find((el) => el.getAttribute("data-drop-target"));
+    const targetId = dropZone?.getAttribute("data-drop-target");
+
+    if (targetId) {
+      handleDrop(targetId, dragState.childId);
+    }
+
+    setDragState(null);
+  }, [dragState, handleDrop]);
+
+  // Cancel drag on pointer cancel
+  useEffect(() => {
+    const cancel = () => setDragState(null);
+    window.addEventListener("pointercancel", cancel);
+    return () => window.removeEventListener("pointercancel", cancel);
+  }, []);
+
+  const ghostX = dragState ? dragState.currentX - 80 : 0;
+  const ghostY = dragState ? dragState.currentY - 60 : 0;
+
   return (
-    <main className="min-h-screen bg-amber-50 p-4 text-stone-800 md:p-6">
+    <main
+      className="min-h-screen bg-amber-50 p-4 text-stone-800 md:p-6"
+      onPointerMove={dragState?.active ? onPointerMove : undefined}
+      onPointerUp={dragState?.active ? onPointerUp : undefined}
+      style={{ userSelect: "none" }}
+    >
+      {/* 드래그 고스트 */}
+      {draggingChild && dragState && (
+        <div
+          ref={ghostRef}
+          style={{
+            position: "fixed",
+            left: ghostX,
+            top: ghostY,
+            width: 160,
+            pointerEvents: "none",
+            zIndex: 9999,
+            opacity: 0.85,
+            transform: "rotate(3deg) scale(1.05)",
+          }}
+          className="overflow-hidden rounded-2xl bg-amber-100 p-1.5 shadow-2xl"
+        >
+          <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-white">
+            <img
+              src={draggingChild.currentPhoto}
+              alt=""
+              draggable={false}
+              className="h-full w-full object-cover"
+            />
+            <div className="absolute bottom-0 left-0 right-0 bg-black/55 py-1 text-center text-base font-bold text-white">
+              {draggingChild.name}
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="mx-auto flex max-w-6xl flex-col gap-5">
 
         {/* 헤더 */}
@@ -167,6 +253,8 @@ export default function App() {
               {currentPageChildren.map((child) => {
                 const matchedChild = getMatchedChild(child.id);
                 const currentFeedback = feedback[child.id];
+                const isOver = dragState?.active &&
+                  !matchedChild;
 
                 return (
                   <motion.div
@@ -188,6 +276,7 @@ export default function App() {
                         <img
                           src={child.babyPhoto}
                           alt=""
+                          draggable={false}
                           className="h-full w-full object-cover"
                         />
                       </div>
@@ -195,33 +284,35 @@ export default function App() {
 
                     {/* 드롭 영역 */}
                     <div
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        const draggedChildId = e.dataTransfer.getData("childId") || draggingId;
-                        handleDrop(child.id, draggedChildId);
-                      }}
-                      className="flex flex-col gap-2 rounded-2xl border-4 border-dashed border-stone-200 bg-stone-50 p-2"
+                      data-drop-target={child.id}
+                      className={`flex flex-col gap-2 rounded-2xl border-4 border-dashed p-2 transition-colors ${
+                        isOver
+                          ? "border-amber-400 bg-amber-50"
+                          : "border-stone-200 bg-stone-50"
+                      }`}
                     >
-                      <p className="text-center text-lg font-bold">현재 사진을 놓는 곳</p>
+                      <p className="pointer-events-none text-center text-lg font-bold">
+                        현재 사진을 놓는 곳
+                      </p>
                       {matchedChild ? (
                         <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-white">
                           <img
                             src={matchedChild.currentPhoto}
                             alt=""
+                            draggable={false}
                             className="h-full w-full object-cover"
                           />
-                          <div className="absolute bottom-0 left-0 right-0 bg-black/55 py-2 text-center text-2xl font-bold text-white">
+                          <div className="pointer-events-none absolute bottom-0 left-0 right-0 bg-black/55 py-2 text-center text-2xl font-bold text-white">
                             {matchedChild.name}
                           </div>
                           {currentFeedback === "correct" && (
-                            <div className="absolute inset-0 flex items-center justify-center">
+                            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                               <span className="text-6xl drop-shadow-lg">⭕</span>
                             </div>
                           )}
                         </div>
                       ) : (
-                        <div className="flex aspect-[4/3] items-center justify-center rounded-2xl bg-white text-xl font-bold text-stone-400">
+                        <div className="pointer-events-none flex aspect-[4/3] items-center justify-center rounded-2xl bg-white text-xl font-bold text-stone-400">
                           여기에 놓아요
                         </div>
                       )}
@@ -235,30 +326,31 @@ export default function App() {
             <section className="rounded-3xl bg-white p-4 shadow-sm">
               <p className="mb-3 text-xl font-bold">무럭무럭 자란 우리</p>
               <div className="grid grid-cols-3 gap-3">
-                {draggableCurrentPhotos.map((child) => (
-                  <motion.div
-                    key={child.id}
-                    draggable
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData("childId", child.id);
-                      setDraggingId(child.id);
-                    }}
-                    onDragEnd={() => setDraggingId(null)}
-                    whileTap={{ scale: 0.96 }}
-                    className="cursor-grab overflow-hidden rounded-3xl bg-amber-100 p-2 shadow-md active:cursor-grabbing"
-                  >
-                    <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-white">
-                      <img
-                        src={child.currentPhoto}
-                        alt=""
-                        className="h-full w-full object-cover"
-                      />
-                      <div className="absolute bottom-0 left-0 right-0 bg-black/55 py-2 text-center text-2xl font-bold text-white">
-                        {child.name}
+                {draggableCurrentPhotos.map((child) => {
+                  const isDragging = dragState?.childId === child.id && dragState.active;
+                  return (
+                    <div
+                      key={child.id}
+                      onPointerDown={(e) => onPointerDown(e, child.id)}
+                      className={`touch-none cursor-grab overflow-hidden rounded-3xl bg-amber-100 p-2 shadow-md transition-opacity active:cursor-grabbing ${
+                        isDragging ? "opacity-30" : "opacity-100"
+                      }`}
+                      style={{ touchAction: "none" }}
+                    >
+                      <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-white">
+                        <img
+                          src={child.currentPhoto}
+                          alt=""
+                          draggable={false}
+                          className="pointer-events-none h-full w-full object-cover"
+                        />
+                        <div className="pointer-events-none absolute bottom-0 left-0 right-0 bg-black/55 py-2 text-center text-2xl font-bold text-white">
+                          {child.name}
+                        </div>
                       </div>
                     </div>
-                  </motion.div>
-                ))}
+                  );
+                })}
                 {draggableCurrentPhotos.length === 0 && (
                   <div className="col-span-3 py-6 text-center text-xl font-bold text-emerald-600">
                     모두 맞췄어요! 정말 잘했어요! 🎉
@@ -297,7 +389,6 @@ export default function App() {
       <AnimatePresence>
         {showModal && (
           <>
-            {/* 오버레이 */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -305,8 +396,6 @@ export default function App() {
               onClick={closeModal}
               className="fixed inset-0 z-40 bg-black/60"
             />
-
-            {/* 모달 */}
             <motion.div
               initial={{ opacity: 0, scale: 0.92, y: 24 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -314,7 +403,6 @@ export default function App() {
               transition={{ type: "spring", stiffness: 300, damping: 28 }}
               className="fixed inset-x-4 top-1/2 z-50 mx-auto max-w-lg -translate-y-1/2 rounded-3xl bg-white p-6 shadow-2xl md:inset-x-auto md:w-full"
             >
-              {/* 모달 헤더 */}
               <div className="mb-6 flex items-center justify-between">
                 <h2 className="text-2xl font-bold text-stone-800">사진 등록하기</h2>
                 <button
@@ -326,7 +414,6 @@ export default function App() {
               </div>
 
               <div className="flex flex-col gap-4">
-                {/* 이름 */}
                 <div className="flex flex-col gap-2">
                   <label className="text-lg font-bold text-stone-700">유아 이름</label>
                   <input
@@ -338,7 +425,6 @@ export default function App() {
                   />
                 </div>
 
-                {/* 신생아기 사진 */}
                 <div className="flex flex-col gap-2">
                   <label className="text-lg font-bold text-stone-700">신생아기 사진</label>
                   <div className="flex flex-col gap-2 rounded-2xl border-2 border-dashed border-amber-200 bg-amber-50 p-3">
@@ -353,13 +439,13 @@ export default function App() {
                       <img
                         src={fileToObjectUrl(babyFile)}
                         alt="미리보기"
+                        draggable={false}
                         className="h-28 w-full rounded-xl object-cover"
                       />
                     )}
                   </div>
                 </div>
 
-                {/* 현재 사진 */}
                 <div className="flex flex-col gap-2">
                   <label className="text-lg font-bold text-stone-700">현재 사진</label>
                   <div className="flex flex-col gap-2 rounded-2xl border-2 border-dashed border-amber-200 bg-amber-50 p-3">
@@ -374,13 +460,13 @@ export default function App() {
                       <img
                         src={fileToObjectUrl(currentFile)}
                         alt="미리보기"
+                        draggable={false}
                         className="h-28 w-full rounded-xl object-cover"
                       />
                     )}
                   </div>
                 </div>
 
-                {/* 버튼 영역 */}
                 <div className="mt-2 flex gap-3">
                   <button
                     onClick={closeModal}
