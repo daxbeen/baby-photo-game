@@ -233,7 +233,7 @@ export default function App() {
 
             {/* 드래그 사진 */}
             <section className="rounded-3xl bg-white p-4 shadow-sm">
-              <p className="mb-3 text-xl font-bold">끌어다 놓을 현재 사진</p>
+              <p className="mb-3 text-xl font-bold">무럭무럭 자란 우리</p>
               <div className="grid grid-cols-3 gap-3">
                 {draggableCurrentPhotos.map((child) => (
                   <motion.div
