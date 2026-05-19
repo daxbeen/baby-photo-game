@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "성장 사진 연결 놀이"
+version = "1.0.0"
+id = "artifacts/growth-photo-game"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19398
+
+[services.development]
+run = "pnpm --filter @workspace/growth-photo-game run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/growth-photo-game", "run", "build" ]
+publicDir = "artifacts/growth-photo-game/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19398"
+BASE_PATH = "/"

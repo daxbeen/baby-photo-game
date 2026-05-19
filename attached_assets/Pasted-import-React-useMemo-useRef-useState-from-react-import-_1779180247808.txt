@@ -1,0 +1,463 @@
+import React, { useMemo, useRef, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { Upload, Baby, RefreshCcw, ImagePlus } from "lucide-react";
+
+/**
+ * 만 4세 유아 성장 사진 연결 게임
+ * - 신생아기 사진을 보고 현재 사진을 드래그하여 빈 프레임에 넣는 태블릿용 게임입니다.
+ * - 점수는 표시하지 않고, 정답/오답에 따른 시각적 피드백만 제공합니다.
+ * - 한 페이지에는 3쌍의 사진이 나타납니다.
+ *
+ * Replit 사용 방법
+ * 1. React 프로젝트를 만든 뒤 App.jsx 내용을 이 파일로 교체하세요.
+ * 2. npm install framer-motion lucide-react 가 필요할 수 있습니다.
+ * 3. 사진과 이름은 화면의 '사진 등록하기' 영역에서 직접 입력합니다.
+ */
+
+// ------------------------------------------------------------
+// ✅ 사진 데이터 저장 위치
+// ------------------------------------------------------------
+// 선생님이 코드로 직접 수정하고 싶을 때는 아래 initialChildren 배열을 수정하세요.
+//
+// 예시:
+//
+// {
+//   id: "child-1",
+//   name: "하늘",
+//   babyPhoto: "/images/haneul-baby.jpg",
+//   currentPhoto: "/images/haneul-now.jpg",
+// }
+//
+// Replit에서 이미지 파일을 직접 넣는 경우:
+// public/images 폴더를 만들고 사진을 넣은 뒤
+// "/images/파일명.jpg" 형식으로 입력하세요.
+// ------------------------------------------------------------
+
+const initialChildren = [];
+
+function shuffleArray(array) {
+  return [...array].sort(() => Math.random() - 0.5);
+}
+
+function fileToObjectUrl(file) {
+  if (!file) return "";
+  return URL.createObjectURL(file);
+}
+
+export default function App() {
+  const [children, setChildren] = useState(initialChildren);
+
+  const [name, setName] = useState("");
+  const [babyFile, setBabyFile] = useState(null);
+  const [currentFile, setCurrentFile] = useState(null);
+
+  const [pageIndex, setPageIndex] = useState(0);
+
+  const [matches, setMatches] = useState({});
+  const [feedback, setFeedback] = useState({});
+
+  const [draggingId, setDraggingId] = useState(null);
+
+  const [showUploader, setShowUploader] = useState(true);
+
+  const babyInputRef = useRef(null);
+  const currentInputRef = useRef(null);
+
+  const pages = useMemo(() => {
+    const result = [];
+
+    for (let i = 0; i < children.length; i += 3) {
+      result.push(children.slice(i, i + 3));
+    }
+
+    return result;
+  }, [children]);
+
+  const currentPageChildren = pages[pageIndex] || [];
+
+  const draggableCurrentPhotos = useMemo(() => {
+    return shuffleArray(
+      currentPageChildren.filter(
+        (child) => !Object.values(matches).includes(child.id)
+      )
+    );
+  }, [currentPageChildren, matches]);
+
+  const addChild = () => {
+    if (!name.trim() || !babyFile || !currentFile) return;
+
+    const newChild = {
+      id: `child-${Date.now()}`,
+      name: name.trim(),
+      babyPhoto: fileToObjectUrl(babyFile),
+      currentPhoto: fileToObjectUrl(currentFile),
+    };
+
+    setChildren((prev) => [...prev, newChild]);
+
+    setName("");
+    setBabyFile(null);
+    setCurrentFile(null);
+
+    if (babyInputRef.current) babyInputRef.current.value = "";
+    if (currentInputRef.current) currentInputRef.current.value = "";
+  };
+
+  const resetGame = () => {
+    setMatches({});
+    setFeedback({});
+    setDraggingId(null);
+    setPageIndex(0);
+  };
+
+  const handleDrop = (targetChildId, draggedChildId) => {
+    if (!draggedChildId) return;
+
+    if (targetChildId === draggedChildId) {
+      setMatches((prev) => ({
+        ...prev,
+        [targetChildId]: draggedChildId,
+      }));
+
+      setFeedback((prev) => ({
+        ...prev,
+        [targetChildId]: "correct",
+      }));
+    } else {
+      setFeedback((prev) => ({
+        ...prev,
+        [targetChildId]: "wrong",
+      }));
+    }
+
+    setTimeout(() => {
+      setFeedback((prev) => ({
+        ...prev,
+        [targetChildId]: null,
+      }));
+    }, 850);
+  };
+
+  const getMatchedChild = (targetChildId) => {
+    const matchedId = matches[targetChildId];
+
+    return children.find((child) => child.id === matchedId);
+  };
+
+  const allCurrentPageMatched = currentPageChildren.every(
+    (child) => matches[child.id]
+  );
+
+  return (
+    <main className="min-h-screen bg-amber-50 p-4 text-stone-800 md:p-6">
+      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+
+        {/* 헤더 */}
+        <header className="rounded-3xl bg-white p-5 shadow-sm md:p-6">
+          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+
+            <div>
+              <p className="mb-1 text-lg font-semibold text-amber-700">
+                우리 반 성장 사진 연결 놀이
+              </p>
+
+              <h1 className="text-3xl font-bold tracking-tight md:text-4xl">
+                아기 때의 나와 지금의 나를 찾아요
+              </h1>
+
+              <p className="mt-2 text-base text-stone-600 md:text-lg">
+                신생아기 사진을 보고 현재 사진을 빈 프레임에 끌어다 놓아요.
+              </p>
+            </div>
+
+            <button
+              onClick={resetGame}
+              className="flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-stone-900 px-5 text-lg font-bold text-white shadow-md active:scale-95"
+            >
+              <RefreshCcw size={22} />
+              처음부터
+            </button>
+
+          </div>
+        </header>
+
+        {/* 업로드 영역 */}
+        <section className="rounded-3xl bg-white p-4 shadow-sm md:p-5">
+
+          <button
+            onClick={() => setShowUploader((prev) => !prev)}
+            className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-amber-100 text-lg font-bold text-amber-900"
+          >
+            <Upload size={22} />
+            사진 등록하기 {showUploader ? "접기" : "열기"}
+          </button>
+
+          <AnimatePresence>
+            {showUploader && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                className="overflow-hidden"
+              >
+
+                <div className="mt-4 grid gap-3 md:grid-cols-4">
+
+                  {/* 이름 */}
+                  <label className="flex flex-col gap-2 rounded-2xl border-2 border-dashed border-amber-200 p-4">
+
+                    <span className="text-base font-bold">
+                      유아 이름
+                    </span>
+
+                    <input
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="예: 하늘"
+                      className="min-h-14 rounded-xl border border-stone-200 px-4 text-xl"
+                    />
+
+                  </label>
+
+                  {/* 신생아기 사진 */}
+                  <label className="flex flex-col gap-2 rounded-2xl border-2 border-dashed border-amber-200 p-4">
+
+                    <span className="text-base font-bold">
+                      신생아기 사진
+                    </span>
+
+                    <input
+                      ref={babyInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) =>
+                        setBabyFile(e.target.files?.[0] || null)
+                      }
+                    />
+
+                  </label>
+
+                  {/* 현재 사진 */}
+                  <label className="flex flex-col gap-2 rounded-2xl border-2 border-dashed border-amber-200 p-4">
+
+                    <span className="text-base font-bold">
+                      현재 사진
+                    </span>
+
+                    <input
+                      ref={currentInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) =>
+                        setCurrentFile(e.target.files?.[0] || null)
+                      }
+                    />
+
+                  </label>
+
+                  {/* 추가 버튼 */}
+                  <button
+                    onClick={addChild}
+                    disabled={!name.trim() || !babyFile || !currentFile}
+                    className="flex min-h-20 items-center justify-center gap-2 rounded-2xl bg-emerald-500 px-5 text-xl font-bold text-white disabled:bg-stone-300"
+                  >
+                    <ImagePlus size={24} />
+                    추가하기
+                  </button>
+
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </section>
+
+        {/* 사진이 없을 때 */}
+        {children.length === 0 ? (
+          <section className="flex min-h-[420px] flex-col items-center justify-center rounded-3xl border-4 border-dashed border-amber-200 bg-white p-8 text-center shadow-sm">
+
+            <Baby size={72} className="mb-4 text-amber-500" />
+
+            <h2 className="text-2xl font-bold">
+              아직 등록된 사진이 없어요
+            </h2>
+
+          </section>
+        ) : (
+          <>
+            {/* 문제 영역 */}
+            <section className="grid gap-4">
+
+              {currentPageChildren.map((child) => {
+                const matchedChild = getMatchedChild(child.id);
+
+                const currentFeedback = feedback[child.id];
+
+                return (
+                  <motion.div
+                    key={child.id}
+                    animate={
+                      currentFeedback === "correct"
+                        ? {
+                            scale: [1, 1.035, 1],
+                            borderColor: "#22c55e",
+                          }
+                        : currentFeedback === "wrong"
+                        ? {
+                            x: [0, -12, 12, -10, 10, 0],
+                            borderColor: "#ef4444",
+                          }
+                        : {
+                            scale: 1,
+                            x: 0,
+                          }
+                    }
+                    transition={{ duration: 0.55 }}
+                    className="grid grid-cols-2 gap-4 rounded-3xl border-4 border-amber-200 bg-white p-4 shadow-sm"
+                  >
+
+                    {/* 신생아기 사진 */}
+                    <div className="flex flex-col gap-2">
+
+                      <p className="text-center text-lg font-bold">
+                        신생아기 사진
+                      </p>
+
+                      <div className="aspect-[4/3] overflow-hidden rounded-2xl bg-amber-100">
+                        <img
+                          src={child.babyPhoto}
+                          alt=""
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+
+                    </div>
+
+                    {/* 드롭 영역 */}
+                    <div
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+
+                        const draggedChildId =
+                          e.dataTransfer.getData("childId") ||
+                          draggingId;
+
+                        handleDrop(child.id, draggedChildId);
+                      }}
+                      className="flex flex-col gap-2 rounded-2xl border-4 border-dashed border-stone-200 bg-stone-50 p-2"
+                    >
+
+                      <p className="text-center text-lg font-bold">
+                        현재 사진을 놓는 곳
+                      </p>
+
+                      {matchedChild ? (
+                        <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-white">
+
+                          <img
+                            src={matchedChild.currentPhoto}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
+
+                          <div className="absolute bottom-0 left-0 right-0 bg-black/55 py-2 text-center text-2xl font-bold text-white">
+                            {matchedChild.name}
+                          </div>
+
+                        </div>
+                      ) : (
+                        <div className="flex aspect-[4/3] items-center justify-center rounded-2xl bg-white text-xl font-bold text-stone-400">
+                          여기에 놓아요
+                        </div>
+                      )}
+
+                    </div>
+
+                  </motion.div>
+                );
+              })}
+
+            </section>
+
+            {/* 드래그 사진 */}
+            <section className="rounded-3xl bg-white p-4 shadow-sm">
+
+              <p className="mb-3 text-xl font-bold">
+                끌어다 놓을 현재 사진
+              </p>
+
+              <div className="grid grid-cols-3 gap-3">
+
+                {draggableCurrentPhotos.map((child) => (
+                  <motion.div
+                    key={child.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData("childId", child.id);
+                      setDraggingId(child.id);
+                    }}
+                    onDragEnd={() => setDraggingId(null)}
+                    whileTap={{ scale: 0.96 }}
+                    className="cursor-grab overflow-hidden rounded-3xl bg-amber-100 p-2 shadow-md"
+                  >
+
+                    <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-white">
+
+                      <img
+                        src={child.currentPhoto}
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
+
+                      <div className="absolute bottom-0 left-0 right-0 bg-black/55 py-2 text-center text-2xl font-bold text-white">
+                        {child.name}
+                      </div>
+
+                    </div>
+
+                  </motion.div>
+                ))}
+
+              </div>
+
+            </section>
+
+            {/* 페이지 이동 */}
+            <footer className="flex items-center justify-between rounded-3xl bg-white p-4 shadow-sm">
+
+              <button
+                onClick={() =>
+                  setPageIndex((prev) => Math.max(prev - 1, 0))
+                }
+                disabled={pageIndex === 0}
+                className="min-h-14 rounded-2xl bg-stone-200 px-6 text-lg font-bold"
+              >
+                이전
+              </button>
+
+              <p className="text-lg font-bold">
+                {pageIndex + 1} / {pages.length} 페이지
+              </p>
+
+              <button
+                onClick={() =>
+                  setPageIndex((prev) =>
+                    Math.min(prev + 1, pages.length - 1)
+                  )
+                }
+                disabled={
+                  pageIndex >= pages.length - 1 ||
+                  !allCurrentPageMatched
+                }
+                className="min-h-14 rounded-2xl bg-amber-400 px-6 text-lg font-bold text-amber-950 disabled:opacity-40"
+              >
+                다음
+              </button>
+
+            </footer>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
