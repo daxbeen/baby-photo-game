@@ -11,8 +11,6 @@ interface Child {
 
 interface DragState {
   childId: string;
-  startX: number;
-  startY: number;
   currentX: number;
   currentY: number;
   active: boolean;
@@ -41,7 +39,6 @@ export default function App() {
 
   const [dragState, setDragState] = useState<DragState | null>(null);
 
-  const ghostRef = useRef<HTMLDivElement>(null);
   const babyInputRef = useRef<HTMLInputElement>(null);
   const currentInputRef = useRef<HTMLInputElement>(null);
 
@@ -57,7 +54,7 @@ export default function App() {
 
   const shuffledPhotos = useMemo(() => {
     return shuffleArray(currentPageChildren);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageIndex, children.length]);
 
   const draggableCurrentPhotos = useMemo(() => {
@@ -117,19 +114,9 @@ export default function App() {
     return children.find((child) => child.id === matchedId);
   };
 
-  const allCurrentPageMatched = currentPageChildren.every((child) => matches[child.id]);
-
-  // Pointer-based drag handlers
   const onPointerDown = useCallback((e: React.PointerEvent, childId: string) => {
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDragState({
-      childId,
-      startX: e.clientX,
-      startY: e.clientY,
-      currentX: e.clientX,
-      currentY: e.clientY,
-      active: true,
-    });
+    setDragState({ childId, currentX: e.clientX, currentY: e.clientY, active: true });
   }, []);
 
   const onPointerMove = useCallback((e: React.PointerEvent) => {
@@ -141,32 +128,25 @@ export default function App() {
 
   const onPointerUp = useCallback((e: React.PointerEvent) => {
     if (!dragState?.active) return;
-
-    // Find drop zone under pointer
     const elements = document.elementsFromPoint(e.clientX, e.clientY);
     const dropZone = elements.find((el) => el.getAttribute("data-drop-target"));
     const targetId = dropZone?.getAttribute("data-drop-target");
-
-    if (targetId) {
-      handleDrop(targetId, dragState.childId);
-    }
-
+    if (targetId) handleDrop(targetId, dragState.childId);
     setDragState(null);
   }, [dragState, handleDrop]);
 
-  // Cancel drag on pointer cancel
   useEffect(() => {
     const cancel = () => setDragState(null);
     window.addEventListener("pointercancel", cancel);
     return () => window.removeEventListener("pointercancel", cancel);
   }, []);
 
-  const ghostX = dragState ? dragState.currentX - 80 : 0;
-  const ghostY = dragState ? dragState.currentY - 60 : 0;
+  const ghostX = dragState ? dragState.currentX - 70 : 0;
+  const ghostY = dragState ? dragState.currentY - 52 : 0;
 
   return (
     <main
-      className="min-h-screen bg-amber-50 p-4 text-stone-800 md:p-6"
+      className="min-h-screen bg-amber-50 text-stone-800"
       onPointerMove={dragState?.active ? onPointerMove : undefined}
       onPointerUp={dragState?.active ? onPointerUp : undefined}
       style={{ userSelect: "none" }}
@@ -174,141 +154,135 @@ export default function App() {
       {/* 드래그 고스트 */}
       {draggingChild && dragState && (
         <div
-          ref={ghostRef}
           style={{
             position: "fixed",
             left: ghostX,
             top: ghostY,
-            width: 160,
+            width: 140,
             pointerEvents: "none",
             zIndex: 9999,
-            opacity: 0.85,
-            transform: "rotate(3deg) scale(1.05)",
+            opacity: 0.88,
+            transform: "rotate(2deg) scale(1.04)",
           }}
-          className="overflow-hidden rounded-2xl bg-amber-100 p-1.5 shadow-2xl"
+          className="overflow-hidden rounded-xl bg-amber-100 p-1.5 shadow-2xl"
         >
-          <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-white">
+          <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-white">
             <img
               src={draggingChild.currentPhoto}
               alt=""
               draggable={false}
               className="h-full w-full object-cover"
             />
-            <div className="absolute bottom-0 left-0 right-0 bg-black/55 py-1 text-center text-base font-bold text-white">
+            <div className="absolute bottom-0 left-0 right-0 bg-black/55 py-1 text-center text-sm font-bold text-white">
               {draggingChild.name}
             </div>
           </div>
         </div>
       )}
 
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="mx-auto flex max-w-7xl flex-col gap-3 px-6 py-4">
 
         {/* 헤더 */}
-        <header className="rounded-3xl bg-white p-5 shadow-sm md:p-6">
-          <div className="flex items-center justify-between gap-4">
-            <h1 className="text-3xl font-bold tracking-tight md:text-4xl">
-              무럭무럭 자랐어요
-            </h1>
-            <div className="flex gap-3">
-              <button
-                onClick={openModal}
-                style={{ backgroundColor: "#ffd6d6" }}
-                className="flex min-h-14 items-center justify-center gap-2 rounded-2xl px-5 text-lg font-bold text-stone-800 shadow-md active:scale-95"
-              >
-                <ImagePlus size={22} />
-                사진 추가
-              </button>
-              <button
-                onClick={resetGame}
-                style={{ backgroundColor: "#ffadad" }}
-                className="flex min-h-14 items-center justify-center gap-2 rounded-2xl px-5 text-lg font-bold text-stone-800 shadow-md active:scale-95"
-              >
-                <RefreshCcw size={22} />
-                처음부터
-              </button>
-            </div>
+        <header className="flex items-center justify-between rounded-2xl bg-white px-6 py-3 shadow-sm">
+          <h1 className="text-2xl font-bold tracking-tight">
+            무럭무럭 자랐어요
+          </h1>
+          <div className="flex gap-2">
+            <button
+              onClick={openModal}
+              style={{ backgroundColor: "#ffd6d6" }}
+              className="flex h-10 items-center gap-1.5 rounded-xl px-4 text-sm font-bold text-stone-800 shadow-sm transition-transform hover:scale-105 active:scale-95"
+            >
+              <ImagePlus size={16} />
+              사진 추가
+            </button>
+            <button
+              onClick={resetGame}
+              style={{ backgroundColor: "#ffadad" }}
+              className="flex h-10 items-center gap-1.5 rounded-xl px-4 text-sm font-bold text-stone-800 shadow-sm transition-transform hover:scale-105 active:scale-95"
+            >
+              <RefreshCcw size={16} />
+              처음부터
+            </button>
           </div>
         </header>
 
         {/* 사진이 없을 때 */}
         {children.length === 0 ? (
-          <section className="flex min-h-[480px] flex-col items-center justify-center rounded-3xl border-4 border-dashed border-amber-200 bg-white p-8 text-center shadow-sm">
-            <Baby size={80} className="mb-5 text-amber-400" />
-            <h2 className="text-2xl font-bold">아직 등록된 사진이 없어요</h2>
-            <p className="mt-2 text-stone-500 text-lg">
+          <section className="flex min-h-[400px] flex-col items-center justify-center rounded-2xl border-4 border-dashed border-amber-200 bg-white p-8 text-center shadow-sm">
+            <Baby size={64} className="mb-4 text-amber-400" />
+            <h2 className="text-xl font-bold">아직 등록된 사진이 없어요</h2>
+            <p className="mt-2 text-stone-500">
               위의 '사진 추가' 버튼을 눌러 유아 사진을 등록해 주세요.
             </p>
             <button
               onClick={openModal}
-              className="mt-6 flex items-center gap-2 rounded-2xl bg-amber-400 px-8 py-4 text-xl font-bold text-amber-950 shadow-md active:scale-95"
+              className="mt-5 flex items-center gap-2 rounded-xl bg-amber-400 px-6 py-3 text-base font-bold text-amber-950 shadow-md hover:scale-105 active:scale-95 transition-transform"
             >
-              <ImagePlus size={24} />
+              <ImagePlus size={18} />
               사진 추가하기
             </button>
           </section>
         ) : (
           <>
-            {/* 문제 영역 */}
-            <section className="grid gap-4">
+            {/* 문제 영역 — 3쌍을 한 줄씩 */}
+            <section className="flex flex-col gap-2.5">
               {currentPageChildren.map((child) => {
                 const matchedChild = getMatchedChild(child.id);
                 const currentFeedback = feedback[child.id];
-                const isOver = dragState?.active &&
-                  !matchedChild;
+                const isOver = dragState?.active && !matchedChild;
 
                 return (
                   <motion.div
                     key={child.id}
                     animate={
                       currentFeedback === "correct"
-                        ? { scale: [1, 1.035, 1], borderColor: "#22c55e" }
+                        ? { scale: [1, 1.025, 1], borderColor: "#22c55e" }
                         : currentFeedback === "wrong"
-                        ? { x: [0, -12, 12, -10, 10, 0], borderColor: "#ef4444" }
+                        ? { x: [0, -10, 10, -8, 8, 0], borderColor: "#ef4444" }
                         : { scale: 1, x: 0, borderColor: "#fde68a" }
                     }
-                    transition={{ duration: 0.55 }}
-                    className="grid grid-cols-2 gap-4 rounded-3xl border-4 border-amber-200 bg-white p-4 shadow-sm"
+                    transition={{ duration: 0.5 }}
+                    className="grid grid-cols-2 gap-3 rounded-2xl border-4 border-amber-200 bg-white px-4 py-3 shadow-sm"
                   >
                     {/* 신생아기 사진 */}
-                    <div className="flex flex-col gap-2">
-                      <div className="aspect-[4/3] overflow-hidden rounded-2xl bg-amber-100">
-                        <img
-                          src={child.babyPhoto}
-                          alt=""
-                          draggable={false}
-                          className="h-full w-full object-cover"
-                        />
-                      </div>
+                    <div className="aspect-[16/9] overflow-hidden rounded-xl bg-amber-100">
+                      <img
+                        src={child.babyPhoto}
+                        alt=""
+                        draggable={false}
+                        className="h-full w-full object-cover"
+                      />
                     </div>
 
                     {/* 드롭 영역 */}
                     <div
                       data-drop-target={child.id}
-                      className={`flex flex-col gap-2 rounded-2xl border-4 border-dashed p-2 transition-colors ${
+                      className={`aspect-[16/9] overflow-hidden rounded-xl border-4 border-dashed transition-colors ${
                         isOver
                           ? "border-amber-400 bg-amber-50"
                           : "border-stone-200 bg-stone-50"
                       }`}
                     >
                       {matchedChild ? (
-                        <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-white">
+                        <div className="relative h-full w-full">
                           <img
                             src={matchedChild.currentPhoto}
                             alt=""
                             draggable={false}
                             className="h-full w-full object-cover"
                           />
-                          <div className="pointer-events-none absolute bottom-0 left-0 right-0 bg-black/55 py-2 text-center text-2xl font-bold text-white">
+                          <div className="pointer-events-none absolute bottom-0 left-0 right-0 bg-black/50 py-1.5 text-center text-base font-bold text-white">
                             {matchedChild.name}
                           </div>
                           {currentFeedback === "correct" && (
                             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                              <span className="text-6xl drop-shadow-lg">⭕</span>
+                              <span className="text-5xl drop-shadow-lg">⭕</span>
                             </div>
                           )}
                         </div>
                       ) : (
-                        <div className="pointer-events-none flex aspect-[4/3] items-center justify-center rounded-2xl bg-white text-xl font-bold text-stone-400">
+                        <div className="pointer-events-none flex h-full w-full items-center justify-center text-base font-bold text-stone-400">
                           여기에 놓아요
                         </div>
                       )}
@@ -318,9 +292,9 @@ export default function App() {
               })}
             </section>
 
-            {/* 드래그 사진 */}
-            <section className="rounded-3xl bg-white p-4 shadow-sm">
-              <p className="mb-3 text-xl font-bold">무럭무럭 자란 우리</p>
+            {/* 하단 현재 사진 목록 */}
+            <section className="rounded-2xl bg-white px-5 py-4 shadow-sm">
+              <p className="mb-3 text-base font-bold text-stone-700">쑥쑥 자란 우리</p>
               <div className="grid grid-cols-3 gap-3">
                 {draggableCurrentPhotos.map((child) => {
                   const isDragging = dragState?.childId === child.id && dragState.active;
@@ -328,19 +302,19 @@ export default function App() {
                     <div
                       key={child.id}
                       onPointerDown={(e) => onPointerDown(e, child.id)}
-                      className={`touch-none cursor-grab overflow-hidden rounded-3xl bg-amber-100 p-2 shadow-md transition-opacity active:cursor-grabbing ${
-                        isDragging ? "opacity-30" : "opacity-100"
+                      className={`cursor-grab overflow-hidden rounded-2xl bg-amber-100 p-1.5 shadow transition-all duration-150 hover:-translate-y-1 hover:shadow-md active:cursor-grabbing ${
+                        isDragging ? "opacity-25 scale-95" : "opacity-100"
                       }`}
                       style={{ touchAction: "none" }}
                     >
-                      <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-white">
+                      <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-white">
                         <img
                           src={child.currentPhoto}
                           alt=""
                           draggable={false}
                           className="pointer-events-none h-full w-full object-cover"
                         />
-                        <div className="pointer-events-none absolute bottom-0 left-0 right-0 bg-black/55 py-2 text-center text-2xl font-bold text-white">
+                        <div className="pointer-events-none absolute bottom-0 left-0 right-0 bg-black/50 py-1.5 text-center text-sm font-bold text-white">
                           {child.name}
                         </div>
                       </div>
@@ -348,7 +322,7 @@ export default function App() {
                   );
                 })}
                 {draggableCurrentPhotos.length === 0 && (
-                  <div className="col-span-3 py-6 text-center text-xl font-bold text-emerald-600">
+                  <div className="col-span-3 py-4 text-center text-base font-bold text-emerald-600">
                     모두 맞췄어요! 정말 잘했어요! 🎉
                   </div>
                 )}
@@ -356,23 +330,23 @@ export default function App() {
             </section>
 
             {/* 페이지 이동 */}
-            <footer className="flex items-center justify-between rounded-3xl bg-white p-4 shadow-sm">
+            <footer className="flex items-center justify-between rounded-2xl bg-white px-5 py-3 shadow-sm">
               <button
                 onClick={() => setPageIndex((prev) => Math.max(prev - 1, 0))}
                 disabled={pageIndex === 0}
-                className="min-h-14 rounded-2xl bg-stone-200 px-6 text-lg font-bold disabled:opacity-40"
+                className="h-10 rounded-xl bg-stone-200 px-5 text-sm font-bold disabled:opacity-40 hover:bg-stone-300 transition-colors"
               >
                 이전
               </button>
-              <p className="text-lg font-bold">
+              <p className="text-sm font-bold text-stone-600">
                 {pageIndex + 1} / {pages.length} 페이지
               </p>
               <button
                 onClick={() =>
                   setPageIndex((prev) => Math.min(prev + 1, pages.length - 1))
                 }
-                disabled={pageIndex >= pages.length - 1 || !allCurrentPageMatched}
-                className="min-h-14 rounded-2xl bg-amber-400 px-6 text-lg font-bold text-amber-950 disabled:opacity-40"
+                disabled={pageIndex >= pages.length - 1}
+                className="h-10 rounded-xl bg-amber-400 px-5 text-sm font-bold text-amber-950 disabled:opacity-40 hover:bg-amber-500 transition-colors"
               >
                 다음
               </button>
@@ -393,89 +367,89 @@ export default function App() {
               className="fixed inset-0 z-40 bg-black/60"
             />
             <motion.div
-              initial={{ opacity: 0, scale: 0.92, y: 24 }}
+              initial={{ opacity: 0, scale: 0.93, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.92, y: 24 }}
-              transition={{ type: "spring", stiffness: 300, damping: 28 }}
-              className="fixed inset-x-4 top-1/2 z-50 mx-auto max-w-lg -translate-y-1/2 rounded-3xl bg-white p-6 shadow-2xl md:inset-x-auto md:w-full"
+              exit={{ opacity: 0, scale: 0.93, y: 20 }}
+              transition={{ type: "spring", stiffness: 320, damping: 30 }}
+              className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-2xl"
             >
-              <div className="mb-6 flex items-center justify-between">
-                <h2 className="text-2xl font-bold text-stone-800">사진 등록하기</h2>
+              <div className="mb-5 flex items-center justify-between">
+                <h2 className="text-xl font-bold text-stone-800">사진 등록하기</h2>
                 <button
                   onClick={closeModal}
-                  className="flex h-11 w-11 items-center justify-center rounded-2xl bg-stone-100 text-stone-500 hover:bg-stone-200"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-stone-100 text-stone-500 hover:bg-stone-200 transition-colors"
                 >
-                  <X size={22} />
+                  <X size={18} />
                 </button>
               </div>
 
               <div className="flex flex-col gap-4">
-                <div className="flex flex-col gap-2">
-                  <label className="text-lg font-bold text-stone-700">유아 이름</label>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-sm font-bold text-stone-700">유아 이름</label>
                   <input
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     onKeyDown={(e) => { if (e.key === "Enter") addChild(); }}
                     placeholder="예: 하늘"
-                    className="min-h-14 rounded-2xl border-2 border-amber-200 bg-amber-50 px-4 text-xl focus:border-amber-400 focus:outline-none"
+                    className="h-11 rounded-xl border-2 border-amber-200 bg-amber-50 px-3 text-base focus:border-amber-400 focus:outline-none"
                   />
                 </div>
 
-                <div className="flex flex-col gap-2">
-                  <label className="text-lg font-bold text-stone-700">신생아기 사진</label>
-                  <div className="flex flex-col gap-2 rounded-2xl border-2 border-dashed border-amber-200 bg-amber-50 p-3">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-sm font-bold text-stone-700">신생아기 사진</label>
+                  <div className="flex flex-col gap-2 rounded-xl border-2 border-dashed border-amber-200 bg-amber-50 p-3">
                     <input
                       ref={babyInputRef}
                       type="file"
                       accept="image/*"
                       onChange={(e) => setBabyFile(e.target.files?.[0] || null)}
-                      className="text-base"
+                      className="text-sm"
                     />
                     {babyFile && (
                       <img
                         src={fileToObjectUrl(babyFile)}
                         alt="미리보기"
                         draggable={false}
-                        className="h-28 w-full rounded-xl object-cover"
+                        className="h-24 w-full rounded-lg object-cover"
                       />
                     )}
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-2">
-                  <label className="text-lg font-bold text-stone-700">현재 사진</label>
-                  <div className="flex flex-col gap-2 rounded-2xl border-2 border-dashed border-amber-200 bg-amber-50 p-3">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-sm font-bold text-stone-700">현재 사진</label>
+                  <div className="flex flex-col gap-2 rounded-xl border-2 border-dashed border-amber-200 bg-amber-50 p-3">
                     <input
                       ref={currentInputRef}
                       type="file"
                       accept="image/*"
                       onChange={(e) => setCurrentFile(e.target.files?.[0] || null)}
-                      className="text-base"
+                      className="text-sm"
                     />
                     {currentFile && (
                       <img
                         src={fileToObjectUrl(currentFile)}
                         alt="미리보기"
                         draggable={false}
-                        className="h-28 w-full rounded-xl object-cover"
+                        className="h-24 w-full rounded-lg object-cover"
                       />
                     )}
                   </div>
                 </div>
 
-                <div className="mt-2 flex gap-3">
+                <div className="flex gap-2 pt-1">
                   <button
                     onClick={closeModal}
-                    className="flex-1 min-h-14 rounded-2xl bg-stone-100 text-lg font-bold text-stone-600"
+                    className="flex-1 h-11 rounded-xl bg-stone-100 text-sm font-bold text-stone-600 hover:bg-stone-200 transition-colors"
                   >
                     닫기
                   </button>
                   <button
                     onClick={addChild}
                     disabled={!name.trim() || !babyFile || !currentFile}
-                    className="flex-[2] flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-emerald-500 text-xl font-bold text-white disabled:bg-stone-300"
+                    className="flex-[2] flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-500 text-base font-bold text-white disabled:bg-stone-300 hover:bg-emerald-600 transition-colors"
                   >
-                    <ImagePlus size={22} />
+                    <ImagePlus size={18} />
                     추가하기
                   </button>
                 </div>
