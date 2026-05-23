@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState, useCallback, useEffect } from "react"
 import { motion, AnimatePresence } from "framer-motion";
 import { Baby, RefreshCcw, ImagePlus, X, Pencil, Image } from "lucide-react";
 import CropModal from "./CropModal";
+import { saveChildren, loadChildren, saveMatches, loadMatches, clearMatches } from "./storage";
 
 interface Child {
   id: string;
@@ -27,7 +28,6 @@ function shuffleArray<T>(array: T[]): T[] {
   return [...array].sort(() => Math.random() - 0.5);
 }
 
-// 파일 → 이미지 data URL (크롭 전 원본)
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve) => {
     const reader = new FileReader();
@@ -38,6 +38,7 @@ function fileToDataUrl(file: File): Promise<string> {
 
 export default function App() {
   const [children, setChildren] = useState<Child[]>([]);
+  const [loaded, setLoaded] = useState(false);
 
   // ── 추가 모달 상태 ───────────────────────────────────
   const [showAddModal, setShowAddModal] = useState(false);
@@ -64,6 +65,32 @@ export default function App() {
   const [feedback, setFeedback] = useState<Record<string, "correct" | "wrong" | null>>({});
   const [dragState, setDragState] = useState<DragState | null>(null);
 
+  // ── IndexedDB에서 초기 데이터 로드 ───────────────────
+  useEffect(() => {
+    loadChildren()
+      .then((saved) => {
+        if (saved.length > 0) setChildren(saved);
+        setMatches(loadMatches());
+      })
+      .catch(() => {
+        setMatches(loadMatches());
+      })
+      .finally(() => setLoaded(true));
+  }, []);
+
+  // ── children 변경 시 IndexedDB에 저장 ────────────────
+  useEffect(() => {
+    if (!loaded) return;
+    saveChildren(children).catch(() => {});
+  }, [children, loaded]);
+
+  // ── matches 변경 시 localStorage에 저장 ──────────────
+  useEffect(() => {
+    if (!loaded) return;
+    saveMatches(matches);
+  }, [matches, loaded]);
+
+  // ── 페이지 계산 ──────────────────────────────────────
   const pages = useMemo(() => {
     const result: Child[][] = [];
     for (let i = 0; i < children.length; i += 3) {
@@ -89,23 +116,16 @@ export default function App() {
     ? children.find((c) => c.id === dragState.childId)
     : null;
 
-  // ── 파일 선택 → 크롭 모달 열기 ──────────────────────
+  // ── 파일 선택 → 크롭 모달 ───────────────────────────
   const openCropFor = useCallback(
     async (file: File, onComplete: (base64: string) => void, inputRef: React.RefObject<HTMLInputElement | null>) => {
       const src = await fileToDataUrl(file);
       setCropTarget({
         src,
-        onComplete: (base64) => {
-          onComplete(base64);
-          setCropTarget(null);
-        },
-        onCancel: () => {
-          setCropTarget(null);
-          if (inputRef.current) inputRef.current.value = "";
-        },
+        onComplete: (base64) => { onComplete(base64); setCropTarget(null); },
+        onCancel: () => { setCropTarget(null); if (inputRef.current) inputRef.current.value = ""; },
       });
-    },
-    []
+    }, []
   );
 
   // ── 추가 모달 ────────────────────────────────────────
@@ -130,34 +150,22 @@ export default function App() {
 
   // ── 수정 모달 ────────────────────────────────────────
   const openEditModal = (child: Child) => {
-    setEditingChild(child);
-    setEditName(child.name);
-    setEditBabyBase64(null);
-    setEditCurrentBase64(null);
+    setEditingChild(child); setEditName(child.name);
+    setEditBabyBase64(null); setEditCurrentBase64(null);
     if (editBabyInputRef.current) editBabyInputRef.current.value = "";
     if (editCurrentInputRef.current) editCurrentInputRef.current.value = "";
   };
-
   const closeEditModal = () => {
-    setEditingChild(null);
-    setEditBabyBase64(null);
-    setEditCurrentBase64(null);
+    setEditingChild(null); setEditBabyBase64(null); setEditCurrentBase64(null);
     if (editBabyInputRef.current) editBabyInputRef.current.value = "";
     if (editCurrentInputRef.current) editCurrentInputRef.current.value = "";
   };
-
   const saveEdit = () => {
     if (!editingChild || !editName.trim()) return;
     setChildren((prev) =>
-      prev.map((c) =>
-        c.id === editingChild.id
-          ? {
-              ...c,
-              name: editName.trim(),
-              babyPhoto: editBabyBase64 ?? c.babyPhoto,
-              currentPhoto: editCurrentBase64 ?? c.currentPhoto,
-            }
-          : c
+      prev.map((c) => c.id === editingChild.id
+        ? { ...c, name: editName.trim(), babyPhoto: editBabyBase64 ?? c.babyPhoto, currentPhoto: editCurrentBase64 ?? c.currentPhoto }
+        : c
       )
     );
     closeEditModal();
@@ -165,7 +173,8 @@ export default function App() {
 
   // ── 게임 로직 ────────────────────────────────────────
   const resetGame = () => {
-    setMatches({}); setFeedback({}); setDragState(null); setPageIndex(0);
+    setMatches({}); clearMatches();
+    setFeedback({}); setDragState(null); setPageIndex(0);
   };
 
   const handleDrop = useCallback((targetChildId: string, draggedChildId: string) => {
@@ -175,15 +184,11 @@ export default function App() {
     } else {
       setFeedback((prev) => ({ ...prev, [targetChildId]: "wrong" }));
     }
-    setTimeout(() => {
-      setFeedback((prev) => ({ ...prev, [targetChildId]: null }));
-    }, 850);
+    setTimeout(() => setFeedback((prev) => ({ ...prev, [targetChildId]: null })), 850);
   }, []);
 
-  const getMatchedChild = (targetChildId: string) => {
-    const matchedId = matches[targetChildId];
-    return children.find((child) => child.id === matchedId);
-  };
+  const getMatchedChild = (targetChildId: string) =>
+    children.find((c) => c.id === matches[targetChildId]);
 
   const onPointerDown = useCallback((e: React.PointerEvent, childId: string) => {
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -198,8 +203,7 @@ export default function App() {
   const onPointerUp = useCallback((e: React.PointerEvent) => {
     if (!dragState?.active) return;
     const elements = document.elementsFromPoint(e.clientX, e.clientY);
-    const dropZone = elements.find((el) => el.getAttribute("data-drop-target"));
-    const targetId = dropZone?.getAttribute("data-drop-target");
+    const targetId = elements.find((el) => el.getAttribute("data-drop-target"))?.getAttribute("data-drop-target");
     if (targetId) handleDrop(targetId, dragState.childId);
     setDragState(null);
   }, [dragState, handleDrop]);
@@ -215,11 +219,7 @@ export default function App() {
 
   // ── 공통 사진 업로드 UI ──────────────────────────────
   const PhotoUploadField = ({
-    label,
-    previewSrc,
-    inputRef,
-    onFileChange,
-    onReselect,
+    label, previewSrc, inputRef, onFileChange, onReselect,
   }: {
     label: string;
     previewSrc: string | null;
@@ -232,41 +232,33 @@ export default function App() {
       <div className="rounded-xl border-2 border-dashed border-amber-200 bg-amber-50 p-3">
         {previewSrc ? (
           <div className="flex flex-col gap-2">
-            <img src={previewSrc} alt="미리보기" draggable={false}
-              className="h-28 w-full rounded-lg object-cover" />
-            <button
-              type="button"
-              onClick={() => {
-                if (onReselect) onReselect();
-                inputRef.current?.click();
-              }}
-              className="flex items-center justify-center gap-1.5 rounded-lg bg-white border border-stone-200 py-1.5 text-xs font-bold text-stone-600 hover:bg-stone-50 transition-colors"
-            >
+            <img src={previewSrc} alt="미리보기" draggable={false} className="h-28 w-full rounded-lg object-cover" />
+            <button type="button"
+              onClick={() => { if (onReselect) onReselect(); inputRef.current?.click(); }}
+              className="flex items-center justify-center gap-1.5 rounded-lg bg-white border border-stone-200 py-1.5 text-xs font-bold text-stone-600 hover:bg-stone-50 transition-colors">
               <Image size={13} />다시 선택하기
             </button>
           </div>
         ) : (
-          <div
-            className="flex flex-col items-center justify-center gap-2 py-4 cursor-pointer"
-            onClick={() => inputRef.current?.click()}
-          >
+          <div className="flex flex-col items-center justify-center gap-2 py-4 cursor-pointer" onClick={() => inputRef.current?.click()}>
             <Image size={28} className="text-amber-300" />
             <span className="text-sm text-stone-400 font-medium">클릭하여 사진 선택</span>
           </div>
         )}
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) onFileChange(file);
-          }}
-        />
+        <input ref={inputRef} type="file" accept="image/*" className="hidden"
+          onChange={(e) => { const file = e.target.files?.[0]; if (file) onFileChange(file); }} />
       </div>
     </div>
   );
+
+  // 초기 로드 전 빈 화면
+  if (!loaded) {
+    return (
+      <main className="min-h-screen bg-amber-50 flex items-center justify-center">
+        <div className="text-stone-400 text-base font-medium">불러오는 중...</div>
+      </main>
+    );
+  }
 
   // ── 렌더 ──────────────────────────────────────────────
   return (
@@ -278,11 +270,9 @@ export default function App() {
     >
       {/* 드래그 고스트 */}
       {draggingChild && dragState && (
-        <div
-          style={{ position: "fixed", left: ghostX, top: ghostY, width: 140,
+        <div style={{ position: "fixed", left: ghostX, top: ghostY, width: 140,
             pointerEvents: "none", zIndex: 9999, opacity: 0.88, transform: "rotate(2deg) scale(1.04)" }}
-          className="overflow-hidden rounded-xl bg-amber-100 p-1.5 shadow-2xl"
-        >
+          className="overflow-hidden rounded-xl bg-amber-100 p-1.5 shadow-2xl">
           <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-white">
             <img src={draggingChild.currentPhoto} alt="" draggable={false} className="h-full w-full object-cover" />
             <div className="absolute bottom-0 left-0 right-0 bg-black/55 py-1 text-center text-sm font-bold text-white">
@@ -298,13 +288,11 @@ export default function App() {
         <header className="flex items-center justify-between rounded-2xl bg-white px-6 py-3 shadow-sm">
           <h1 className="text-2xl font-bold tracking-tight">무럭무럭 자랐어요</h1>
           <div className="flex gap-2">
-            <button onClick={openAddModal}
-              style={{ backgroundColor: "#ffd6d6" }}
+            <button onClick={openAddModal} style={{ backgroundColor: "#ffd6d6" }}
               className="flex h-10 items-center gap-1.5 rounded-xl px-4 text-sm font-bold text-stone-800 shadow-sm transition-transform hover:scale-105 active:scale-95">
               <ImagePlus size={16} />사진 추가
             </button>
-            <button onClick={resetGame}
-              style={{ backgroundColor: "#ffadad" }}
+            <button onClick={resetGame} style={{ backgroundColor: "#ffadad" }}
               className="flex h-10 items-center gap-1.5 rounded-xl px-4 text-sm font-bold text-stone-800 shadow-sm transition-transform hover:scale-105 active:scale-95">
               <RefreshCcw size={16} />처음부터
             </button>
@@ -330,15 +318,11 @@ export default function App() {
                 const matchedChild = getMatchedChild(child.id);
                 const currentFeedback = feedback[child.id];
                 const isOver = dragState?.active && !matchedChild;
-
                 return (
-                  <motion.div
-                    key={child.id}
+                  <motion.div key={child.id}
                     animate={
-                      currentFeedback === "correct"
-                        ? { scale: [1, 1.025, 1], borderColor: "#22c55e" }
-                        : currentFeedback === "wrong"
-                        ? { x: [0, -10, 10, -8, 8, 0], borderColor: "#ef4444" }
+                      currentFeedback === "correct" ? { scale: [1, 1.025, 1], borderColor: "#22c55e" }
+                        : currentFeedback === "wrong" ? { x: [0, -10, 10, -8, 8, 0], borderColor: "#ef4444" }
                         : { scale: 1, x: 0, borderColor: "#fde68a" }
                     }
                     transition={{ duration: 0.5 }}
@@ -348,17 +332,11 @@ export default function App() {
                       className="absolute right-3 top-3 flex items-center gap-1 rounded-lg bg-stone-100 px-2.5 py-1.5 text-xs font-bold text-stone-500 hover:bg-amber-100 hover:text-amber-700 transition-colors z-10">
                       <Pencil size={12} />수정
                     </button>
-
-                    {/* 신생아기 사진 */}
                     <div className="aspect-[16/9] overflow-hidden rounded-xl bg-amber-100">
                       <img src={child.babyPhoto} alt="" draggable={false} className="h-full w-full object-cover" />
                     </div>
-
-                    {/* 드롭 영역 */}
                     <div data-drop-target={child.id}
-                      className={`aspect-[16/9] overflow-hidden rounded-xl border-4 border-dashed transition-colors ${
-                        isOver ? "border-amber-400 bg-amber-50" : "border-stone-200 bg-stone-50"
-                      }`}>
+                      className={`aspect-[16/9] overflow-hidden rounded-xl border-4 border-dashed transition-colors ${isOver ? "border-amber-400 bg-amber-50" : "border-stone-200 bg-stone-50"}`}>
                       {matchedChild ? (
                         <div className="relative h-full w-full">
                           <img src={matchedChild.currentPhoto} alt="" draggable={false} className="h-full w-full object-cover" />
@@ -390,9 +368,7 @@ export default function App() {
                   const isDragging = dragState?.childId === child.id && dragState.active;
                   return (
                     <div key={child.id} onPointerDown={(e) => onPointerDown(e, child.id)}
-                      className={`cursor-grab overflow-hidden rounded-2xl bg-amber-100 p-1.5 shadow transition-all duration-150 hover:-translate-y-1 hover:shadow-md active:cursor-grabbing ${
-                        isDragging ? "opacity-25 scale-95" : "opacity-100"
-                      }`}
+                      className={`cursor-grab overflow-hidden rounded-2xl bg-amber-100 p-1.5 shadow transition-all duration-150 hover:-translate-y-1 hover:shadow-md active:cursor-grabbing ${isDragging ? "opacity-25 scale-95" : "opacity-100"}`}
                       style={{ touchAction: "none" }}>
                       <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-white">
                         <img src={child.currentPhoto} alt="" draggable={false} className="pointer-events-none h-full w-full object-cover" />
@@ -413,17 +389,11 @@ export default function App() {
 
             {/* 페이지 이동 */}
             <footer className="flex items-center justify-between rounded-2xl bg-white px-5 py-3 shadow-sm">
-              <button onClick={() => setPageIndex((prev) => Math.max(prev - 1, 0))}
-                disabled={pageIndex === 0}
-                className="h-10 rounded-xl bg-stone-200 px-5 text-sm font-bold disabled:opacity-40 hover:bg-stone-300 transition-colors">
-                이전
-              </button>
+              <button onClick={() => setPageIndex((prev) => Math.max(prev - 1, 0))} disabled={pageIndex === 0}
+                className="h-10 rounded-xl bg-stone-200 px-5 text-sm font-bold disabled:opacity-40 hover:bg-stone-300 transition-colors">이전</button>
               <p className="text-sm font-bold text-stone-600">{pageIndex + 1} / {pages.length} 페이지</p>
-              <button onClick={() => setPageIndex((prev) => Math.min(prev + 1, pages.length - 1))}
-                disabled={pageIndex >= pages.length - 1}
-                className="h-10 rounded-xl bg-amber-400 px-5 text-sm font-bold text-amber-950 disabled:opacity-40 hover:bg-amber-500 transition-colors">
-                다음
-              </button>
+              <button onClick={() => setPageIndex((prev) => Math.min(prev + 1, pages.length - 1))} disabled={pageIndex >= pages.length - 1}
+                className="h-10 rounded-xl bg-amber-400 px-5 text-sm font-bold text-amber-950 disabled:opacity-40 hover:bg-amber-500 transition-colors">다음</button>
             </footer>
           </>
         )}
@@ -435,17 +405,13 @@ export default function App() {
           <>
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               onClick={closeAddModal} className="fixed inset-0 z-40 bg-black/60" />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.93, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }}
+            <motion.div initial={{ opacity: 0, scale: 0.93, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.93, y: 20 }}
               transition={{ type: "spring", stiffness: 320, damping: 30 }}
-              className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-2xl"
-            >
+              className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-2xl">
               <div className="mb-5 flex items-center justify-between">
                 <h2 className="text-xl font-bold text-stone-800">사진 등록하기</h2>
-                <button onClick={closeAddModal} className="flex h-9 w-9 items-center justify-center rounded-xl bg-stone-100 text-stone-500 hover:bg-stone-200 transition-colors">
-                  <X size={18} />
-                </button>
+                <button onClick={closeAddModal} className="flex h-9 w-9 items-center justify-center rounded-xl bg-stone-100 text-stone-500 hover:bg-stone-200 transition-colors"><X size={18} /></button>
               </div>
               <div className="flex flex-col gap-4">
                 <div className="flex flex-col gap-1.5">
@@ -455,31 +421,15 @@ export default function App() {
                     placeholder="예: 하늘"
                     className="h-11 rounded-xl border-2 border-amber-200 bg-amber-50 px-3 text-base focus:border-amber-400 focus:outline-none" />
                 </div>
-
-                <PhotoUploadField
-                  label="신생아기 사진"
-                  previewSrc={addBabyBase64}
-                  inputRef={addBabyInputRef}
-                  onFileChange={(file) =>
-                    openCropFor(file, setAddBabyBase64, addBabyInputRef)
-                  }
-                  onReselect={() => setAddBabyBase64(null)}
-                />
-
-                <PhotoUploadField
-                  label="현재 사진"
-                  previewSrc={addCurrentBase64}
-                  inputRef={addCurrentInputRef}
-                  onFileChange={(file) =>
-                    openCropFor(file, setAddCurrentBase64, addCurrentInputRef)
-                  }
-                  onReselect={() => setAddCurrentBase64(null)}
-                />
-
+                <PhotoUploadField label="신생아기 사진" previewSrc={addBabyBase64} inputRef={addBabyInputRef}
+                  onFileChange={(file) => openCropFor(file, setAddBabyBase64, addBabyInputRef)}
+                  onReselect={() => setAddBabyBase64(null)} />
+                <PhotoUploadField label="현재 사진" previewSrc={addCurrentBase64} inputRef={addCurrentInputRef}
+                  onFileChange={(file) => openCropFor(file, setAddCurrentBase64, addCurrentInputRef)}
+                  onReselect={() => setAddCurrentBase64(null)} />
                 <div className="flex gap-2 pt-1">
                   <button onClick={closeAddModal} className="flex-1 h-11 rounded-xl bg-stone-100 text-sm font-bold text-stone-600 hover:bg-stone-200 transition-colors">닫기</button>
-                  <button onClick={addChild}
-                    disabled={!addName.trim() || !addBabyBase64 || !addCurrentBase64}
+                  <button onClick={addChild} disabled={!addName.trim() || !addBabyBase64 || !addCurrentBase64}
                     className="flex-[2] flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-500 text-base font-bold text-white disabled:bg-stone-300 hover:bg-emerald-600 transition-colors">
                     <ImagePlus size={18} />추가하기
                   </button>
@@ -496,19 +446,14 @@ export default function App() {
           <>
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               onClick={closeEditModal} className="fixed inset-0 z-40 bg-black/60" />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.93, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }}
+            <motion.div initial={{ opacity: 0, scale: 0.93, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.93, y: 20 }}
               transition={{ type: "spring", stiffness: 320, damping: 30 }}
-              className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-2xl"
-            >
+              className="fixed left-1/2 top-1/2 z-50 w-full max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-2xl">
               <div className="mb-5 flex items-center justify-between">
                 <h2 className="text-xl font-bold text-stone-800">사진 수정하기</h2>
-                <button onClick={closeEditModal} className="flex h-9 w-9 items-center justify-center rounded-xl bg-stone-100 text-stone-500 hover:bg-stone-200 transition-colors">
-                  <X size={18} />
-                </button>
+                <button onClick={closeEditModal} className="flex h-9 w-9 items-center justify-center rounded-xl bg-stone-100 text-stone-500 hover:bg-stone-200 transition-colors"><X size={18} /></button>
               </div>
-
               <div className="flex flex-col gap-4">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-sm font-bold text-stone-700">유아 이름</label>
@@ -516,27 +461,14 @@ export default function App() {
                     onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); }}
                     className="h-11 rounded-xl border-2 border-amber-200 bg-amber-50 px-3 text-base focus:border-amber-400 focus:outline-none" />
                 </div>
-
-                <PhotoUploadField
-                  label="신생아기 사진"
-                  previewSrc={editBabyBase64 ?? editingChild.babyPhoto}
+                <PhotoUploadField label="신생아기 사진" previewSrc={editBabyBase64 ?? editingChild.babyPhoto}
                   inputRef={editBabyInputRef}
-                  onFileChange={(file) =>
-                    openCropFor(file, setEditBabyBase64, editBabyInputRef)
-                  }
-                  onReselect={() => setEditBabyBase64(null)}
-                />
-
-                <PhotoUploadField
-                  label="현재 사진"
-                  previewSrc={editCurrentBase64 ?? editingChild.currentPhoto}
+                  onFileChange={(file) => openCropFor(file, setEditBabyBase64, editBabyInputRef)}
+                  onReselect={() => setEditBabyBase64(null)} />
+                <PhotoUploadField label="현재 사진" previewSrc={editCurrentBase64 ?? editingChild.currentPhoto}
                   inputRef={editCurrentInputRef}
-                  onFileChange={(file) =>
-                    openCropFor(file, setEditCurrentBase64, editCurrentInputRef)
-                  }
-                  onReselect={() => setEditCurrentBase64(null)}
-                />
-
+                  onFileChange={(file) => openCropFor(file, setEditCurrentBase64, editCurrentInputRef)}
+                  onReselect={() => setEditCurrentBase64(null)} />
                 <div className="flex gap-2 pt-1">
                   <button onClick={closeEditModal} className="flex-1 h-11 rounded-xl bg-stone-100 text-sm font-bold text-stone-600 hover:bg-stone-200 transition-colors">닫기</button>
                   <button onClick={saveEdit} disabled={!editName.trim()}
@@ -553,12 +485,8 @@ export default function App() {
       {/* ── 크롭 모달 ── */}
       <AnimatePresence>
         {cropTarget && (
-          <CropModal
-            imageSrc={cropTarget.src}
-            aspect={4 / 3}
-            onComplete={cropTarget.onComplete}
-            onCancel={cropTarget.onCancel}
-          />
+          <CropModal imageSrc={cropTarget.src} aspect={4 / 3}
+            onComplete={cropTarget.onComplete} onCancel={cropTarget.onCancel} />
         )}
       </AnimatePresence>
     </main>
